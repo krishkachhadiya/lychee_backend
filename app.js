@@ -12,7 +12,7 @@ app.use(
   cors({
     origin: [
       "http://localhost:3000",
-      "https://lotas-website-frontend.vercel.app",
+      "https://lychee-frontend-lemon.vercel.app",
     ],
     credentials: true,
   })
