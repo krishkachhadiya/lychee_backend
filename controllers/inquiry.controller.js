@@ -3,10 +3,10 @@ const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const { success } = require('../utils/ApiResponse');
 const { Resend } = require('resend');
-const isCheckDisposableEmail = require('is-check-disposable-email'); // 1. Imported disposable email package
+const isCheckDisposableEmail = require('is-check-disposable-email');
 
-// Helper function to handle sending email via HTTP API
-const sendAdminEmailNotification = async (name, email, phone, subject, message) => {
+// Helper function to handle sending email via HTTP API (Added product details parameters)
+const sendAdminEmailNotification = async (name, email, phone, subject, message, productCode, productName) => {
   if (!process.env.RESEND_API_KEY || !process.env.ADMIN_EMAIL) {
     console.warn("Resend email configuration missing in .env. Notification skipped.");
     return;
@@ -15,15 +15,29 @@ const sendAdminEmailNotification = async (name, email, phone, subject, message) 
   const resend = new Resend(process.env.RESEND_API_KEY);
 
   try {
+    // Generate a contextual subject line if it's a product inquiry
+    const emailSubject = productCode 
+      ? `Product Inquiry: ${productName || productCode} - From ${name}`
+      : `New Inquiry: ${subject || 'No Subject'} - From ${name}`;
+
+    // Append product information dynamically to the email message body
+    let productDetailsText = '';
+    if (productCode) {
+      productDetailsText = `Product Details:\n` +
+                           `Product Name: ${productName || 'N/A'}\n` +
+                           `Product Code: ${productCode}\n\n`;
+    }
+
     await resend.emails.send({
       from: 'Website Contact Form <onboarding@resend.dev>', 
       to: process.env.ADMIN_EMAIL, 
-      subject: `New Inquiry: ${subject || 'No Subject'} - From ${name}`,
+      subject: emailSubject,
       text: `You have received a new contact form submission.\n\n` +
             `Details:\n` +
             `Name: ${name}\n` +
             `Email: ${email}\n` +
             `Phone: ${phone || 'N/A'}\n\n` +
+            productDetailsText + 
             `Message:\n${message}`,
       replyTo: email 
     });
@@ -41,7 +55,8 @@ const getInquiries = asyncHandler(async (req, res) => {
 
 // 4. Create Inquiry (with Fake Email Blocking + Captcha Verification + Resend Email)
 const createInquiry = asyncHandler(async (req, res) => {
-  const { name, email, phone, subject, message, captchaToken } = req.body;
+  // Extract product fields from request body
+  const { name, email, phone, subject, message, captchaToken, productCode, productName } = req.body;
 
   // Validate required fields
   if (!name || !email || !message) {
@@ -49,7 +64,6 @@ const createInquiry = asyncHandler(async (req, res) => {
   }
 
   // 🛡️ LAYER 1: Prevent Fake / Disposable Emails
-  // This automatically runs a check against 120,000+ burner domains natively.
   if (isCheckDisposableEmail(email)) {
     throw new ApiError(400, 'Disposable or temporary email addresses are not allowed. Please use a valid email.');
   }
@@ -74,11 +88,19 @@ const createInquiry = asyncHandler(async (req, res) => {
     throw new ApiError(500, 'Error processing captcha verification');
   }
 
-  // Create record in MongoDB
-  const inquiry = await Inquiry.create({ name, email, phone, subject, message });
+  // Create record in MongoDB containing product information
+  const inquiry = await Inquiry.create({ 
+    name, 
+    email, 
+    phone, 
+    subject, 
+    message,
+    productCode: productCode || '',
+    productName: productName || ''
+  });
 
-  // Trigger Email notification asynchronously via API
-  sendAdminEmailNotification(name, email, phone, subject, message);
+  // Trigger Email notification asynchronously via API with product variables passed through
+  sendAdminEmailNotification(name, email, phone, subject, message, productCode, productName);
 
   return success(res, { inquiry }, 'Inquiry submitted successfully', 201);
 });
