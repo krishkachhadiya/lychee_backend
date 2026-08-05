@@ -13,6 +13,8 @@ app.use(
     origin: [
       "http://localhost:3000",
       "https://lychee-frontend-lemon.vercel.app",
+      "https://lychee-frontend-gules.vercel.app"
+
     ],
     credentials: true,
   })
